@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        java: ['8', '17']
+        xbatis: ['1.10.9', '1.10.16']
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+          cache: maven
+      - name: Verify unit tests and artifacts
+        run: mvn --batch-mode --no-transfer-progress -Dxbatis.version=${{ matrix.xbatis }} clean verify
+      - name: Reject bundled Xbatis or IoTDB classes
+        run: |
+          JAR=$(find target -maxdepth 1 -name 'xbatis-iotdb-*.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' -print -quit)
+          if [ -z "$JAR" ]; then
+            echo 'Expected extension jar was not produced.'
+            exit 1
+          fi
+          if jar tf "$JAR" | grep -qE '^(cn/xbatis/|db/sql/|org/apache/ibatis/|org/apache/iotdb/)'; then
+            echo 'The extension jar must not bundle Xbatis, MyBatis or IoTDB JDBC classes.'
+            exit 1
+          fi
